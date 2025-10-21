@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>極速槍戰</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #1a1a2e; /* 深色背景 */
+            color: #ffffff;
+            font-family: 'Noto Sans TC', sans-serif;
+            flex-direction: column;
+            padding: 20px;
+        }
+
+        .game-container {
+            background-color: #0f0f1a;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+            border: 3px solid #00bfff; /* 科技感邊框 */
+            transition: all 0.3s ease-in-out;
+        }
+
+        /* 原生全螢幕樣式 (雖然被阻止，但保留以防環境變化) */
+        .game-container:fullscreen {
+            width: 100vw;
+            height: 100vh;
+            border-radius: 0;
+            padding: 0;
+            border: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        /* === 模擬全螢幕模式的 CSS 樣式 (修復錯誤的關鍵) === */
+        .game-container.simulated-fullscreen {
+            position: fixed; /* 固定在視窗上 */
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            border-radius: 0;
+            padding: 10px; /* 增加一些內邊距 */
+            border: none;
+            z-index: 9999; /* 確保在最上層 */
+            background-color: #1a1a2e;
+            
+            /* 讓內容在全螢幕時也居中 */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 在模擬全螢幕中，讓 Canvas 盡可能放大但保持比例 */
+        .game-container.simulated-fullscreen #gameCanvas {
+            max-width: 95vw;
+            max-height: 80vh; 
+            width: auto;
+            height: auto;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            margin: 10px 0; /* 與上下資訊面板保持間隔 */
+        }
+
+        #gameCanvas {
+            border: 2px solid #00ffff;
+            background-color: #111122;
+            display: block;
+            touch-action: none; /* 防止移動設備上誤觸縮放 */
+            border-radius: 8px;
+        }
+
+        .info-panel {
+            display: flex;
+            justify-content: space-around;
+            width: 100%;
+            max-width: 600px;
+            margin-bottom: 15px;
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+        
+        /* 確保全螢幕時資訊面板不會消失 */
+        .game-container.simulated-fullscreen .info-panel {
+            max-width: 90%;
+        }
+
+
+        .info-panel span {
+            padding: 5px 15px;
+            background-color: #2c004a;
+            border-radius: 6px;
+            color: #ffcc00; /* 亮黃色分數 */
+        }
+        
+        .action-panel {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .controls {
+            margin-top: 15px;
+            font-size: 0.9rem;
+            color: #b0b0d0;
+        }
+
+        h1 {
+            color: #00bfff;
+            margin-top: 0;
+            font-size: 1.8rem;
+        }
+        
+        button {
+            background-color: #00bfff;
+            color: #0f0f1a;
+            border: none;
+            padding: 8px 20px;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+
+        button:hover {
+            background-color: #00ffff;
+            transform: translateY(-1px);
+        }
+
+        /* 響應式調整 */
+        @media (max-width: 600px) {
+            .game-container {
+                width: 95vw;
+                padding: 10px;
+            }
+            #gameCanvas {
+                width: 100%;
+                height: auto;
+            }
+            .info-panel {
+                font-size: 1rem;
+            }
+            .controls {
+                font-size: 0.8rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container" id="gameContainer">
+        <h1>極速槍戰</h1>
+        <div class="info-panel">
+            <span>分數: <span id="scoreDisplay">0</span></span>
+            <span>生命: <span id="healthDisplay">3</span></span>
+        </div>
+        <canvas id="gameCanvas" width="600" height="400"></canvas>
+        <div class="action-panel">
+            <button id="fullscreenButton">全螢幕</button>
+        </div>
+        <div class="controls">
+            移動: **WASD** 或 **方向鍵** | 射擊: **滑鼠按住/觸控螢幕按住** 自動連發
+        </div>
+    </div>
+
+    <script>
+        // --- 遊戲初始化 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gameContainer = document.getElementById('gameContainer');
+        const fullscreenButton = document.getElementById('fullscreenButton');
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const healthDisplay = document.getElementById('healthDisplay');
+
+        // 螢幕寬高 (在響應式設計中，Canvas的邏輯尺寸固定，CSS負責縮放)
+        const CANVAS_WIDTH = 600;
+        const CANVAS_HEIGHT = 400;
+        canvas.width = CANVAS_WIDTH;
+        canvas.height = CANVAS_HEIGHT;
+
+        let score = 0;
+        let health = 3;
+        let gameRunning = true;
+
+        // 新增自動連發變數
+        let isFiring = false;
+        let targetX = CANVAS_WIDTH / 2; // 自動射擊的目標X坐標
+        let targetY = CANVAS_HEIGHT / 2; // 自動射擊的目標Y坐標
+
+        // --- 玩家物件 ---
+        const player = {
+            x: CANVAS_WIDTH / 2,
+            y: CANVAS_HEIGHT / 2,
+            radius: 10,
+            color: '#00bfff', // 藍色
+            speed: 3,
+            vx: 0,
+            vy: 0
+        };
+
+        // --- 鍵盤輸入處理 ---
+        const keys = {
+            up: false, down: false, left: false, right: false
+        };
+
+        window.addEventListener('keydown', (e) => {
+            if (!gameRunning) return;
+            switch (e.key) {
+                case 'w':
+                case 'W':
+                case 'ArrowUp': keys.up = true; break;
+                case 's':
+                case 'S':
+                case 'ArrowDown': keys.down = true; break;
+                case 'a':
+                case 'A':
+                case 'ArrowLeft': keys.left = true; break;
+                case 'd':
+                case 'D':
+                case 'ArrowRight': keys.right = true; break;
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            switch (e.key) {
+                case 'w':
+                case 'W':
+                case 'ArrowUp': keys.up = false; break;
+                case 's':
+                case 'S':
+                case 'ArrowDown': keys.down = false; break;
+                case 'a':
+                case 'A':
+                case 'ArrowLeft': keys.left = false; break;
+                case 'd':
+                case 'D':
+                case 'ArrowRight': keys.right = false; break;
+            }
+        });
+
+        // --- 玩家光環/AOE 設定 ---
+        // 光環半徑為 40 像素
+        const AOE_RADIUS = 40; 
+        const AOE_EFFECT_COLOR = 'rgba(255, 50, 150, 0.7)'; // 粉紅色光環
+
+        // --- 金幣設定 ---
+        const coins = [];
+        const COIN_RADIUS = 5;
+        const COIN_COLOR = '#ffd700'; // 金色
+        const COIN_VALUE = 5; // 收集一個金幣額外獲得 5 分
+        const COIN_LIFESPAN = 5000; // 5秒後消失 (毫秒)
+
+        // 敵人被擊殺時掉落金幣
+        function dropCoin(x, y) {
+            coins.push({
+                x: x,
+                y: y,
+                radius: COIN_RADIUS,
+                spawnTime: Date.now()
+            });
+        }
+        
+        // --- 子彈陣列及射擊邏輯 ---
+        const bullets = [];
+        const BULLET_SPEED = 7;
+        const SHOOT_COOLDOWN = 200; // 毫秒 (連發速度)
+        let lastShotTime = 0;
+
+        // 輔助函數：計算兩點間角度 (用於計算子彈方向)
+        function getAngle(x1, y1, x2, y2) {
+            return Math.atan2(y2 - y1, x2 - x1);
+        }
+
+        // 射擊函數
+        function shoot(targetX, targetY) {
+            if (!gameRunning) return;
+
+            const now = Date.now();
+            if (now - lastShotTime < SHOOT_COOLDOWN) return;
+
+            lastShotTime = now;
+
+            const angle = getAngle(player.x, player.y, targetX, targetY);
+            const vx = Math.cos(angle) * BULLET_SPEED;
+            const vy = Math.sin(angle) * BULLET_SPEED;
+
+            bullets.push({
+                x: player.x,
+                y: player.y,
+                radius: 3,
+                color: '#ffff00', // 黃色子彈
+                vx: vx,
+                vy: vy
+            });
+        }
+
+        // 輔助函數：獲取點擊或觸摸的 Canvas 坐標
+        function getCanvasCoordinates(e) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            
+            // 處理觸摸事件 vs. 滑鼠事件
+            const clientX = e.clientX || (e.touches?.[0]?.clientX ?? 0);
+            const clientY = e.clientY || (e.touches?.[0]?.clientY ?? 0);
+
+            return {
+                x: (clientX - rect.left) * scaleX,
+                y: (clientY - rect.top) * scaleY
+            };
+        }
+
+        // --- 滑鼠/觸控事件監聽 (用於自動射擊) ---
+
+        // 啟動射擊 (滑鼠按下或觸控開始)
+        const startShooting = (e) => {
+            if (!gameRunning) {
+                // 如果遊戲結束，點擊是為了重新開始
+                e.stopPropagation(); 
+                resetGame();
+                return;
+            }
+            // 如果是觸摸事件，阻止瀏覽器預設行為（如縮放）
+            if (e.touches) e.preventDefault(); 
+            
+            const coords = getCanvasCoordinates(e);
+            targetX = coords.x;
+            targetY = coords.y;
+            isFiring = true;
+            // 立即發射第一顆子彈
+            shoot(targetX, targetY);
+        };
+
+        // 停止射擊 (滑鼠放開或觸控結束/取消)
+        const stopShooting = () => {
+            isFiring = false;
+        };
+
+        // 更新射擊目標 (滑鼠移動或觸控移動)
+        const updateTarget = (e) => {
+            if (!isFiring || !gameRunning) return;
+            if (e.touches) e.preventDefault();
+
+            const coords = getCanvasCoordinates(e);
+            targetX = coords.x;
+            targetY = coords.y;
+        };
+
+        // 滑鼠事件
+        canvas.addEventListener('mousedown', startShooting);
+        canvas.addEventListener('mouseup', stopShooting);
+        canvas.addEventListener('mousemove', updateTarget);
+
+        // 觸控事件
+        canvas.addEventListener('touchstart', startShooting, { passive: false });
+        canvas.addEventListener('touchend', stopShooting);
+        canvas.addEventListener('touchcancel', stopShooting);
+        canvas.addEventListener('touchmove', updateTarget, { passive: false });
+
+
+        // --- 敵人陣列及生成邏輯 ---
+        const enemies = [];
+        const ENEMY_SIZE = 15;
+        // 將 const 改為 let，因為這個值會在遊戲中改變 (加速) 且重置
+        let ENEMY_SPEED = 0.8;
+        // *** 調整：初始生成速度更快，只需 100ms ***
+        let enemySpawnInterval = 100; 
+        let lastEnemySpawnTime = 0;
+
+        function spawnEnemy() {
+            // *** 檢查：如果場上有任何 Boss 則不生成小兵 ***
+            if (!gameRunning || bosses.length > 0) return; 
+
+            const now = Date.now();
+            if (now - lastEnemySpawnTime < enemySpawnInterval) return;
+
+            lastEnemySpawnTime = now;
+
+            // 隨機生成在 Canvas 邊緣外
+            let x, y;
+            const edge = Math.floor(Math.random() * 4); // 0: top, 1: right, 2: bottom, 3: left
+
+            switch (edge) {
+                case 0: // Top
+                    x = Math.random() * CANVAS_WIDTH;
+                    y = -ENEMY_SIZE;
+                    break;
+                case 1: // Right
+                    x = CANVAS_WIDTH + ENEMY_SIZE;
+                    y = Math.random() * CANVAS_HEIGHT;
+                    break;
+                case 2: // Bottom
+                    x = Math.random() * CANVAS_WIDTH;
+                    y = CANVAS_HEIGHT + ENEMY_SIZE;
+                    break;
+                case 3: // Left
+                    x = -ENEMY_SIZE;
+                    y = Math.random() * CANVAS_HEIGHT;
+                    break;
+            }
+
+            enemies.push({
+                x: x,
+                y: y,
+                size: ENEMY_SIZE,
+                color: '#ff4444' // 紅色敵人
+            });
+
+            // 隨遊戲進行加速生成
+            // *** 調整：最小生成間隔設為 50ms，以達到極速敵人潮 ***
+            enemySpawnInterval = Math.max(50, enemySpawnInterval * 0.98); 
+            ENEMY_SPEED = Math.min(3, ENEMY_SPEED * 1.005);
+        }
+        
+        // --- BOSS 設定及邏輯 ---
+        const BOSS_SPAWN_INTERVAL = 50000; // 50 秒生成一次 Boss 潮 (已根據要求調整)
+        const BOSS_COUNT_PER_WAVE = 10; // 每次生成 10 個 Boss
+        const BOSS_SIZE = 40;
+        const BOSS_HEALTH_MAX = 5; // 5 點生命值
+        const BOSS_COLOR = '#8a2be2'; // 紫羅蘭色 (Blue Violet)
+        const BOSS_SCORE_VALUE = 100;
+
+        const bosses = []; // 更改：現在是 Boss 陣列
+        let lastBossSpawnTime = Date.now(); 
+        
+        function spawnBoss() {
+            const now = Date.now();
+            if (now - lastBossSpawnTime < BOSS_SPAWN_INTERVAL) return;
+
+            lastBossSpawnTime = now;
+            
+            // 循環 10 次，生成 10 個 Boss
+            for (let i = 0; i < BOSS_COUNT_PER_WAVE; i++) {
+                 // Boss 速度略慢或與玩家速度相當
+                const bossSpeed = 2; 
+
+                // 隨機生成在 Canvas 邊緣外
+                let x, y;
+                const edge = Math.floor(Math.random() * 4); 
+
+                switch (edge) {
+                    case 0: x = Math.random() * CANVAS_WIDTH; y = -BOSS_SIZE; break;
+                    case 1: x = CANVAS_WIDTH + BOSS_SIZE; y = Math.random() * CANVAS_HEIGHT; break;
+                    case 2: x = Math.random() * CANVAS_WIDTH; y = CANVAS_HEIGHT + BOSS_SIZE; break;
+                    case 3: x = -BOSS_SIZE; y = Math.random() * CANVAS_HEIGHT; break;
+                }
+
+                bosses.push({
+                    x: x,
+                    y: y,
+                    size: BOSS_SIZE,
+                    color: BOSS_COLOR,
+                    speed: bossSpeed,
+                    health: BOSS_HEALTH_MAX,
+                    maxHealth: BOSS_HEALTH_MAX,
+                    hitColorTimer: 0 // 用於閃爍效果的計時器
+                });
+            }
+        }
+
+        // --- 繪圖函數 ---
+
+        function drawPlayer() {
+            // 1. 繪製 AoE 光環
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, AOE_RADIUS, 0, Math.PI * 2);
+            ctx.strokeStyle = AOE_EFFECT_COLOR; // 粉紅色光環邊緣
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            
+            ctx.fillStyle = 'rgba(255, 50, 150, 0.1)'; // 半透明填色
+            ctx.fill();
+            ctx.closePath();
+
+
+            // 2. 繪製玩家主體
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+            ctx.fillStyle = player.color;
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.closePath();
+        }
+
+        function drawBullets() {
+            bullets.forEach(b => {
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = b.color;
+                ctx.fill();
+                ctx.closePath();
+            });
+        }
+        
+        // 繪製金幣
+        function drawCoins() {
+            const now = Date.now();
+            coins.forEach(c => {
+                // 檢查壽命，讓金幣在消失前閃爍
+                const age = now - c.spawnTime;
+                const remaining = COIN_LIFESPAN - age;
+                
+                ctx.save();
+                
+                // 讓金幣在生命週期結束前閃爍 (最後 1.5 秒)
+                if (remaining < 1500 && Math.floor(now / 150) % 2 === 0) {
+                    ctx.globalAlpha = 0.5;
+                } else {
+                    // 隨生命週期降低透明度
+                    ctx.globalAlpha = Math.max(0, remaining / COIN_LIFESPAN);
+                }
+
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
+                ctx.fillStyle = COIN_COLOR;
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                ctx.closePath();
+                
+                ctx.restore();
+            });
+        }
+
+        function drawEnemies() {
+            enemies.forEach(e => {
+                ctx.fillStyle = e.color;
+                ctx.fillRect(e.x - e.size / 2, e.y - e.size / 2, e.size, e.size);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(e.x - e.size / 2, e.y - e.size / 2, e.size, e.size);
+            });
+        }
+        
+        function drawBoss() {
+            // *** 迭代所有 Boss ***
+            bosses.forEach(b => { 
+                // 繪製 Boss 主體 (一個大圓)
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.size / 2, 0, Math.PI * 2);
+
+                // 檢查是否正在閃爍 (hitColorTimer > 0 則顯示為白色)
+                ctx.fillStyle = b.hitColorTimer > 0 ? '#ffffff' : b.color;
+
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.closePath();
+                
+                // 繪製 Boss 血條
+                const healthBarWidth = 60;
+                const healthBarHeight = 8;
+                const healthRatio = b.health / b.maxHealth;
+                
+                // 背景條 (紅色)
+                ctx.fillStyle = '#440000';
+                ctx.fillRect(b.x - healthBarWidth / 2, b.y - b.size / 2 - healthBarHeight - 5, healthBarWidth, healthBarHeight);
+                
+                // 血量條 (綠色)
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(b.x - healthBarWidth / 2, b.y - b.size / 2 - healthBarHeight - 5, healthBarWidth * healthRatio, healthBarHeight);
+                
+                // 邊框
+                ctx.strokeStyle = '#ffffff';
+                ctx.strokeRect(b.x - healthBarWidth / 2, b.y - b.size / 2 - healthBarHeight - 5, healthBarWidth, healthBarHeight);
+            });
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 36px "Noto Sans TC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('遊戲結束', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 40);
+
+            ctx.font = '24px "Noto Sans TC", sans-serif';
+            ctx.fillText(`最終分數: ${score}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 10);
+
+            ctx.font = '18px "Noto Sans TC", sans-serif';
+            ctx.fillStyle = '#00bfff';
+            ctx.fillText('點擊任意處重新開始', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 60);
+        }
+
+        // --- 更新函數 ---
+
+        function updatePlayer() {
+            player.vx = 0;
+            player.vy = 0;
+
+            if (keys.up) player.vy = -player.speed;
+            if (keys.down) player.vy = player.speed;
+            if (keys.left) player.vx = -player.speed;
+            if (keys.right) player.vx = player.speed;
+
+            // 處理斜向移動速度一致
+            if (player.vx !== 0 && player.vy !== 0) {
+                const magnitude = Math.sqrt(player.vx * player.vx + player.vy * player.vy);
+                player.vx = (player.vx / magnitude) * player.speed;
+                player.vy = (player.vy / magnitude) * player.speed;
+            }
+
+            player.x += player.vx;
+            player.y += player.vy;
+
+            // 邊界檢查
+            player.x = Math.max(player.radius, Math.min(CANVAS_WIDTH - player.radius, player.x));
+            player.y = Math.max(player.radius, Math.min(CANVAS_HEIGHT - player.radius, player.y));
+        }
+
+        function updateBullets() {
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                b.x += b.vx;
+                b.y += b.vy;
+
+                // 移除超出邊界的子彈
+                if (b.x < -10 || b.x > CANVAS_WIDTH + 10 || b.y < -10 || b.y > CANVAS_HEIGHT + 10) {
+                    bullets.splice(i, 1);
+                }
+            }
+        }
+        
+        // 更新金幣狀態並檢查收集
+        function updateCoins() {
+            const now = Date.now();
+            for (let i = coins.length - 1; i >= 0; i--) {
+                const c = coins[i];
+
+                // 檢查壽命 (超過生命週期則移除)
+                if (now - c.spawnTime > COIN_LIFESPAN) {
+                    coins.splice(i, 1);
+                    continue;
+                }
+
+                // 檢查與玩家的碰撞 (收集)
+                const distSq = (c.x - player.x) ** 2 + (c.y - player.y) ** 2;
+                const minDistanceSq = (player.radius + c.radius) ** 2;
+
+                if (distSq < minDistanceSq) {
+                    // 收集金幣
+                    score += COIN_VALUE;
+                    scoreDisplay.textContent = score;
+                    coins.splice(i, 1);
+                }
+            }
+        }
+
+        function updateBoss() {
+            // *** 迭代所有 Boss ***
+            for (let i = bosses.length - 1; i >= 0; i--) {
+                const b = bosses[i];
+                let bossHit = false;
+                
+                // 處理閃爍計時器
+                if (b.hitColorTimer > 0) {
+                    b.hitColorTimer -= 1;
+                }
+
+                // Boss 移動 towards player
+                const angle = getAngle(b.x, b.y, player.x, player.y);
+                b.x += Math.cos(angle) * b.speed;
+                b.y += Math.sin(angle) * b.speed;
+                
+                // 1. AoE 光環碰撞檢查 (每次造成 1 點傷害)
+                const distToPlayerSq = (b.x - player.x) ** 2 + (b.y - player.y) ** 2;
+                const AoE_minDistanceSq = (b.size / 2 + AOE_RADIUS) ** 2;
+
+                if (distToPlayerSq < AoE_minDistanceSq) {
+                    // AoE 傷害 Boss
+                    b.health -= 1; 
+                    bossHit = true;
+                }
+                
+                // 2. 碰撞檢查: 子彈與 Boss
+                for (let j = bullets.length - 1; j >= 0; j--) {
+                    const bullet = bullets[j];
+                    const distSq = (b.x - bullet.x) ** 2 + (b.y - bullet.y) ** 2;
+                    const minDistanceSq = (b.size / 2 + bullet.radius) ** 2;
+
+                    if (distSq < minDistanceSq) {
+                        // 子彈擊中 Boss
+                        bullets.splice(j, 1);
+                        b.health -= 1;
+                        bossHit = true;
+                        break; 
+                    }
+                }
+                
+                // 處理 Boss 死亡
+                if (b.health <= 0) {
+                    // Boss 死亡獎勵：掉落多個金幣
+                    for (let k = 0; k < 5; k++) { 
+                        dropCoin(b.x + Math.random() * 20 - 10, b.y + Math.random() * 20 - 10);
+                    }
+                    score += BOSS_SCORE_VALUE;
+                    scoreDisplay.textContent = score;
+                    bosses.splice(i, 1); // 從陣列中移除
+                    i--; // 調整索引
+                    continue; // 處理下一個 Boss
+                }
+                
+                // 如果 Boss 被擊中（來自 AoE 或子彈），設置閃爍計時器
+                if (bossHit) {
+                    b.hitColorTimer = 5; // 閃爍 5 幀
+                }
+                
+                // 3. 碰撞檢查: 玩家與 Boss
+                const playerDistSq = (b.x - player.x) ** 2 + (b.y - player.y) ** 2;
+                const playerMinDistanceSq = (b.size / 2 + player.radius) ** 2;
+
+                if (playerDistSq < playerMinDistanceSq) {
+                    // 玩家被 Boss 擊中
+                    bosses.splice(i, 1); // Boss 消失
+                    health--;
+                    healthDisplay.textContent = health;
+                    i--; // 調整索引
+                    
+                    if (health <= 0) {
+                        gameRunning = false;
+                    }
+                    // 震動效果
+                    canvas.style.border = '2px solid red';
+                    setTimeout(() => { canvas.style.border = '2px solid #00ffff'; }, 100);
+                }
+            }
+        }
+
+
+        function updateEnemies() {
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const e = enemies[i];
+
+                // 1. AoE 光環碰撞檢查 (傷害 99 = 秒殺)
+                const distToPlayerSq = (e.x - player.x) ** 2 + (e.y - player.y) ** 2;
+                // 敵人中心到玩家中心最小距離的平方 (AoE半徑 + 敵人半徑)
+                const AoE_minDistanceSq = (e.size / 2 + AOE_RADIUS) ** 2;
+
+                if (distToPlayerSq < AoE_minDistanceSq) {
+                    // 敵人接觸光環，立即擊殺
+                    dropCoin(e.x, e.y); // 掉落金幣
+                    enemies.splice(i, 1);
+                    score += 10; // 基礎分數
+                    scoreDisplay.textContent = score;
+                    i--; // 調整索引
+                    continue; // 處理下一個敵人
+                }
+                
+                // 2. 移動 towards player
+                const angle = getAngle(e.x, e.y, player.x, player.y);
+                e.x += Math.cos(angle) * ENEMY_SPEED;
+                e.y += Math.sin(angle) * ENEMY_SPEED;
+
+                // 3. 碰撞檢查: 子彈與敵人
+                for (let j = bullets.length - 1; j >= 0; j--) {
+                    const b = bullets[j];
+                    const distSq = (e.x - b.x) ** 2 + (e.y - b.y) ** 2;
+                    const minDistanceSq = (e.size / 2 + b.radius) ** 2;
+
+                    if (distSq < minDistanceSq) {
+                        // 碰撞發生
+                        dropCoin(e.x, e.y); // 掉落金幣
+                        enemies.splice(i, 1);
+                        bullets.splice(j, 1);
+                        score += 10; // 基礎分數
+                        scoreDisplay.textContent = score;
+                        // 確保 i 不會超出範圍 (因為敵人被移除了)
+                        i--;
+                        break;
+                    }
+                }
+
+                // 4. 碰撞檢查: 玩家與敵人 (只在玩家尚未被子彈擊中時檢查)
+                if (i >= 0) {
+                    const distSq = (e.x - player.x) ** 2 + (e.y - player.y) ** 2;
+                    const minDistanceSq = (e.size / 2 + player.radius) ** 2;
+
+                    if (distSq < minDistanceSq) {
+                        // 玩家被擊中
+                        enemies.splice(i, 1);
+                        health--;
+                        healthDisplay.textContent = health;
+                        
+                        if (health <= 0) {
+                            gameRunning = false;
+                        }
+                        // 震動效果 (視覺回饋)
+                        canvas.style.border = '2px solid red';
+                        setTimeout(() => { canvas.style.border = '2px solid #00ffff'; }, 100);
+                    }
+                }
+            }
+        }
+
+        // --- 全螢幕功能邏輯 (修復後的版本) ---
+        
+        function simulateFullscreen() {
+            gameContainer.classList.add('simulated-fullscreen');
+            fullscreenButton.textContent = '退出全螢幕 (ESC)';
+        }
+
+        function exitSimulatedFullscreen() {
+            gameContainer.classList.remove('simulated-fullscreen');
+            fullscreenButton.textContent = '全螢幕';
+        }
+
+        function toggleFullScreen() {
+            // 優先檢查是否在模擬全螢幕模式
+            if (gameContainer.classList.contains('simulated-fullscreen')) {
+                exitSimulatedFullscreen();
+                return;
+            }
+            
+            // 由於原生的 requestFullscreen 經常在沙盒環境中被阻止並拋出 TypeError，
+            // 我們直接使用模擬模式來保證功能可用。
+            // 備註: 這裡不再嘗試原生 API，以避免 TypeError。
+            simulateFullscreen();
+        }
+
+        // 監聽全螢幕按鈕
+        fullscreenButton.addEventListener('click', toggleFullScreen);
+        
+        // 移除原生的 fullscreenchange 監聽器，因為我們現在使用 CSS 模擬
+
+        // --- 遊戲主循環 ---
+
+        function gameLoop() {
+            if (!gameRunning) {
+                drawGameOver();
+                return;
+            }
+
+            // 嘗試自動射擊 (在遊戲循環的每一幀中檢查是否按住滑鼠或觸控)
+            if (isFiring) {
+                shoot(targetX, targetY);
+            }
+
+            // 1. 清空畫布
+            ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // 2. 更新物件狀態
+            updatePlayer();
+            updateBullets();
+            updateEnemies();
+            updateCoins(); // 更新金幣
+            
+            spawnBoss(); // 嘗試生成 Boss
+            updateBoss(); // 更新 Boss 邏輯
+            
+            spawnEnemy(); // 嘗試生成小兵
+
+            // 3. 繪製物件
+            drawPlayer();
+            drawBullets();
+            drawEnemies();
+            drawCoins(); // 繪製金幣
+            drawBoss(); // 繪製 Boss
+
+            // 4. 請求下一幀
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- 重新開始邏輯 ---
+        function resetGame() {
+            score = 0;
+            health = 3;
+            scoreDisplay.textContent = score;
+            healthDisplay.textContent = health;
+            player.x = CANVAS_WIDTH / 2;
+            player.y = CANVAS_HEIGHT / 2;
+            enemies.length = 0;
+            bullets.length = 0;
+            coins.length = 0; // 重置金幣陣列
+            bosses.length = 0; // *** 重置 Boss 陣列 ***
+            lastBossSpawnTime = Date.now(); // 讓 Boss 從零計時
+            // *** 調整：初始生成速度更快，只需 100ms ***
+            enemySpawnInterval = 100; 
+            // ENEMY_SPEED 現在是 let 宣告，可以重新賦值
+            ENEMY_SPEED = 0.8;
+            gameRunning = true;
+            lastShotTime = 0;
+            lastEnemySpawnTime = 0;
+            isFiring = false; // 重置連發狀態
+            gameLoop();
+        }
+
+        // 初始化遊戲
+        resetGame();
+
+    </script>
+</body>
+</html>
